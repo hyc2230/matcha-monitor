@@ -1,11 +1,15 @@
 import os
+import smtplib
+from email.message import EmailMessage
 import requests
 from bs4 import BeautifulSoup
 from datetime import datetime, timezone, timedelta
 
 URL = "https://www.marukyu-koyamaen.net/category/select/cid/312"
 STATE_FILE = "last_hash.txt"
-DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_URL", "")
+
+GMAIL_USER = os.environ.get("GMAIL_USER", "")
+GMAIL_APP_PASSWORD = os.environ.get("GMAIL_APP_PASSWORD", "").replace(" ", "")
 
 SHIPPING_KEYWORDS = [
     "台湾", "台灣", "Taiwan", "taiwan",
@@ -24,24 +28,36 @@ HEADERS = {
 }
 
 
-def send_notification(added: list[str], removed: list[str]):
+def send_email(added: list[str], removed: list[str]):
     tw_time = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M:%S")
-    lines = [f"🚨 **丸久小山園「配送／台灣」相關資訊有變動！**\n時間：{tw_time}\n連結：{URL}"]
+    lines = [
+        "丸久小山園「配送／台灣」相關資訊有變動！",
+        f"偵測時間：{tw_time}",
+        f"商品網址：{URL}",
+    ]
 
     if added:
-        lines.append("\n**【新增內容】**\n" + "\n".join(f"+ {x}" for x in added))
+        lines.append("\n【新增內容】\n" + "\n".join(f"+ {x}" for x in added))
     if removed:
-        lines.append("\n**【移除內容】**\n" + "\n".join(f"- {x}" for x in removed))
+        lines.append("\n【移除內容】\n" + "\n".join(f"- {x}" for x in removed))
 
-    content = "\n".join(lines)[:1900]
-    print(content)
+    body = "\n".join(lines)
+    print(body)
 
-    if not DISCORD_WEBHOOK_URL:
-        print("未設定 DISCORD_WEBHOOK_URL，略過推播。")
+    if not GMAIL_USER or not GMAIL_APP_PASSWORD:
+        print("未設定 Gmail 帳號或應用程式密碼，略過寄信。")
         return
 
-    resp = requests.post(DISCORD_WEBHOOK_URL, json={"content": content}, timeout=10)
-    resp.raise_for_status()
+    msg = EmailMessage()
+    msg["Subject"] = "🚨 丸久小山園「配送／台灣」相關資訊變動通知"
+    msg["From"] = GMAIL_USER
+    msg["To"] = GMAIL_USER
+    msg.set_content(body)
+
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
+        smtp.login(GMAIL_USER, GMAIL_APP_PASSWORD)
+        smtp.send_message(msg)
+    print("Gmail 通知信已發送！")
 
 
 def get_shipping_lines() -> list[str]:
@@ -85,7 +101,7 @@ def main():
         curr_set = set(current_lines)
         added = [x for x in current_lines if x not in last_set]
         removed = [x for x in last_text.splitlines() if x not in curr_set]
-        send_notification(added, removed)
+        send_email(added, removed)
     else:
         print("配送相關資訊無變動。")
 
