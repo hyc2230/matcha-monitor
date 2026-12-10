@@ -7,6 +7,7 @@ from datetime import datetime, timezone, timedelta
 
 URL = "https://www.marukyu-koyamaen.net/category/select/cid/312"
 STATE_FILE = "last_hash.txt"
+EMPTY_MARKER = "NO_MATCH_FOUND"
 
 GMAIL_USER = os.environ.get("GMAIL_USER", "")
 GMAIL_APP_PASSWORD = os.environ.get("GMAIL_APP_PASSWORD", "").replace(" ", "")
@@ -70,8 +71,10 @@ def get_shipping_lines() -> list[str]:
         tag.decompose()
 
     target = soup.body or soup
-    raw_lines = target.get_text(separator="\n", strip=True).splitlines()
+    full_text = target.get_text(separator="\n", strip=True)
+    print(f"--- 網頁抓取預覽（前 300 字）---\n{full_text[:300]}\n-------------------------------")
 
+    raw_lines = full_text.splitlines()
     matched = []
     seen = set()
     for line in raw_lines:
@@ -87,7 +90,7 @@ def get_shipping_lines() -> list[str]:
 
 def main():
     current_lines = get_shipping_lines()
-    current_text = "\n".join(current_lines)
+    current_text = "\n".join(current_lines) if current_lines else EMPTY_MARKER
 
     last_text = ""
     if os.path.exists(STATE_FILE):
@@ -95,12 +98,13 @@ def main():
             last_text = f.read().strip()
 
     if not last_text or (len(last_text) == 64 and "\n" not in last_text):
-        print("初始化完成：已記錄目前頁面的配送相關文字。")
+        print(f"初始化完成：已記錄目前狀態（{ '有抓到關鍵字' if current_lines else '目前無相關關鍵字' }）。")
     elif current_text != last_text:
-        last_set = set(last_text.splitlines())
+        last_lines = [] if last_text == EMPTY_MARKER else last_text.splitlines()
+        last_set = set(last_lines)
         curr_set = set(current_lines)
         added = [x for x in current_lines if x not in last_set]
-        removed = [x for x in last_text.splitlines() if x not in curr_set]
+        removed = [x for x in last_lines if x not in curr_set]
         send_email(added, removed)
     else:
         print("配送相關資訊無變動。")
